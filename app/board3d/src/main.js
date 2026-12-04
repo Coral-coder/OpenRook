@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { buildFigure, buildRemains, getStyle, setOpacity, setRot, setStyle, clipDuration, clipFor, hasClip, loadFigures, play, STRIKE_AT, PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING } from './figures.js';
 import { setupAtmosphere } from './atmosphere.js';
 import { stoneMaterial, stoneTime } from './stone.js';
-import { Particles, chime, clang, crash, glowSprite, scrape, setSound, step, unlockAudio, whoosh, zap } from './battle.js';
+import { Particles, chime, clang, crash, glowSprite, setSound, step, unlockAudio, whoosh, zap } from './battle.js';
 
 // ------------------------------------------------------------------ bridge
 function send(msg) {
@@ -857,7 +857,7 @@ function kill(p, style, from, power = 1) {
     d.deathLen = act(p, 'death');
   } else if (style === 'fall') {
     d.deathLen = act(p, 'death');
-    // a carved piece topples like a felled statue and slams onto the board
+    // a printed piece falls apart at its joints and its parts slam onto the board
     if (p.fig.motion) p.fig.motion.onLand = () => {
       crash(0.45);
       dustRing(g.position.clone().addScaledVector(away, 0.5), 10, 0.45);
@@ -1123,9 +1123,8 @@ function stepMove(a, dt) {
         if (!leap && step2 !== a.lastStep) {
           a.lastStep = step2;
           if (mover.fig.rigid) {
-            // a statue glides: its base grinds over the board and kicks up stone dust
-            if (k > 0.05 && k < 0.95) scrape(0.05 + 0.04 * Math.sin(Math.PI * k));
-            footDust(g.position);
+            // a printed piece hops along on its base: a stony tap at each landing
+            step(0.07, mover.fig.type === ROOK || mover.fig.type === KING);
             footDust(g.position);
           } else {
             step(0.1, mover.fig.type === ROOK);

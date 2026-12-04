@@ -70,17 +70,6 @@ export function clang(vol = 0.35) {
   s.stop(t + 0.1);
 }
 
-/** Stone dragged over the board: a short gritty grind. */
-export function scrape(vol = 0.08) {
-  const c = ctx();
-  if (!c) return;
-  const { s, f } = noiseSource(c, 'bandpass', 700 + Math.random() * 500, 0.9);
-  const t = env(c, f, vol, 0.04, 0.22);
-  s.playbackRate.value = 0.5 + Math.random() * 0.3;
-  s.start(t);
-  s.stop(t + 0.3);
-}
-
 /** Stone breaking: a thump and a crumbling rumble. */
 export function crash(vol = 0.6) {
   const c = ctx();

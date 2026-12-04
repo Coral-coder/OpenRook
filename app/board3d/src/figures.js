@@ -10,9 +10,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import MODELS from './models_data.gen.js';
 import { stoneMaterial } from './stone.js';
-import { buildCarved, StatueMotion } from './carved.js';
+import { buildPrinted, PieceMotion } from './printed.js';
 
-// 'pieces': carved chessmen shaped like the printable set, brought to life (default).
+// 'pieces': the printable chessmen themselves (3d-prints/stl), jointed and brought to life (default).
 // 'stone': living chess statues with heroic proportions. 'toon': the original KayKit look.
 let style = 'pieces';
 export function setStyle(s) {
@@ -194,17 +194,17 @@ export function buildFigure(code) {
   return fig;
 }
 
-// A carved chessman: no skeleton, so its motion is posed procedurally (see carved.js).
+// A printed chessman cut at its joints: no skeleton, so its motion is posed procedurally
+// (see printed.js).
 function buildPiece(code, type, isWhite, spec) {
   const group = new THREE.Group();
   const inner = new THREE.Group();
   group.add(inner);
   const model = new THREE.Group();
   inner.add(model);
-  const materials = buildCarved(model, type, isWhite);
+  const { materials, joints } = buildPrinted(model, type, isWhite);
   const fig = { group, type, isWhite, code, spec, model, current: null, parts: { inner }, materials, stone: false, rigid: true };
-  const motion = new StatueMotion(fig, STRIKE_AT);
-  motion.baseScale = 1;
+  const motion = new PieceMotion(fig, STRIKE_AT, joints);
   fig.motion = motion;
   fig.mixer = { update: (dt) => motion.update(dt) };
   return fig;
@@ -234,7 +234,7 @@ export function clipFor(fig, action) {
   const s = fig.spec.style, white = fig.isWhite, t = fig.type;
   switch (action) {
     case 'idle':
-      if (fig.rigid) return 'Idle'; // a statue at rest stands still
+      if (fig.rigid) return 'Idle'; // breathing and glancing about
       return s === '2h' ? '2H_Melee_Idle' : white ? 'Idle' : 'Idle_B';
     case 'walk':
       return white ? 'Walking_A' : 'Walking_D_Skeletons';
@@ -268,7 +268,7 @@ export function clipFor(fig, action) {
     case 'cheer':
       return white ? 'Cheer' : 'Taunt';
     case 'fidget':
-      if (fig.rigid) return Math.random() < 0.5 ? 'Use_Item' : 'Cheer'; // a rock on its base, or a little hop
+      if (fig.rigid) return Math.random() < 0.5 ? 'Use_Item' : 'Cheer'; // a stretch and a look round, or a little hop
       return white ? (s === 'caster' ? 'Spellcast_Raise' : 'Use_Item') : 'Taunt';
   }
   return 'Idle';
@@ -286,7 +286,7 @@ export function play(fig, name, { loop = false, fade = 0.18, speed = 1, duration
   const clip = loaded.clips[name];
   if (!clip) return 0;
   if (fig.motion) {
-    // a carved piece takes the clip's timing and acts it out with its whole body
+    // a printed piece takes the clip's timing and acts it out with its jointed body
     const d = duration > 0 ? duration : clip.duration / speed;
     if (fig.current === name && loop) return d;
     fig.motion.play(name, d, loop);
