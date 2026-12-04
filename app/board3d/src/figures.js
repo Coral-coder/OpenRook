@@ -202,9 +202,10 @@ function buildPiece(code, type, isWhite, spec) {
   group.add(inner);
   const model = new THREE.Group();
   inner.add(model);
-  const { materials, joints } = buildPrinted(model, type, isWhite);
+  const rig = buildPrinted(model, type, isWhite);
+  const { materials } = rig;
   const fig = { group, type, isWhite, code, spec, model, current: null, parts: { inner }, materials, stone: false, rigid: true };
-  const motion = new PieceMotion(fig, STRIKE_AT, joints);
+  const motion = new PieceMotion(fig, STRIKE_AT, rig);
   fig.motion = motion;
   fig.mixer = { update: (dt) => motion.update(dt) };
   return fig;
@@ -234,7 +235,7 @@ export function clipFor(fig, action) {
   const s = fig.spec.style, white = fig.isWhite, t = fig.type;
   switch (action) {
     case 'idle':
-      if (fig.rigid) return 'Idle'; // breathing and glancing about
+      if (fig.rigid) return 'Idle'; // folded up as a chessman, breathing and glancing about
       return s === '2h' ? '2H_Melee_Idle' : white ? 'Idle' : 'Idle_B';
     case 'walk':
       return white ? 'Walking_A' : 'Walking_D_Skeletons';
@@ -251,7 +252,7 @@ export function clipFor(fig, action) {
       if (t === KNIGHT) return '1H_Melee_Attack_Jump_Chop';
       if (t === ROOK) return white ? '2H_Melee_Attack_Chop' : '1H_Melee_Attack_Chop';
       if (t === BISHOP) return 'Spellcast_Long';
-      if (t === QUEEN) return fig.spec.caster && white ? 'Spellcast_Raise' : 'Spellcast_Raise';
+      if (t === QUEEN) return fig.rigid ? '1H_Melee_Attack_Slice_Diagonal' : 'Spellcast_Raise'; // the printed queen fights with her sword
       return '1H_Melee_Attack_Stab';
     case 'block':
       return 'Block_Hit';

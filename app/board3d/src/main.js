@@ -1123,7 +1123,7 @@ function stepMove(a, dt) {
         if (!leap && step2 !== a.lastStep) {
           a.lastStep = step2;
           if (mover.fig.rigid) {
-            // a printed piece hops along on its base: a stony tap at each landing
+            // a printed piece walks on the legs it unfolds: a stony tap at each footfall
             step(0.07, mover.fig.type === ROOK || mover.fig.type === KING);
             footDust(g.position);
           } else {
