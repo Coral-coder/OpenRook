@@ -43,7 +43,7 @@ class Settings extends ChangeNotifier {
   bool announce = true; // say every move out loud
   bool haptics = true;
   bool cinematic = true; // close-up camera for fights
-  String style = 'wizard'; // 'wizard' (living stone statues) or 'toon' (KayKit, for kids)
+  String style = 'classic'; // armies: 'classic' (carved chessmen), 'wizard' (stone statues) or 'toon' (for kids)
   bool topDown = false; // overhead view of the battle board
   bool announceOwn = true; // also say the moves made on this phone
   bool alwaysListen = false; // the mic stays on for the whole game
@@ -72,7 +72,8 @@ class Settings extends ChangeNotifier {
     announce = _p.getBool('announce') ?? true;
     haptics = _p.getBool('haptics') ?? true;
     cinematic = _p.getBool('cinematic') ?? true;
-    style = _p.getString('style') ?? 'wizard';
+    // 'armies' replaced 'style' when the carved chessmen arrived; a kid's toon choice carries over
+    style = _p.getString('armies') ?? (_p.getString('style') == 'toon' ? 'toon' : 'classic');
     topDown = _p.getBool('topDown') ?? false;
     announceOwn = _p.getBool('announceOwn') ?? true;
     alwaysListen = _p.getBool('alwaysListen') ?? false;
@@ -100,7 +101,7 @@ class Settings extends ChangeNotifier {
     await _p.setBool('announce', announce);
     await _p.setBool('haptics', haptics);
     await _p.setBool('cinematic', cinematic);
-    await _p.setString('style', style);
+    await _p.setString('armies', style);
     await _p.setBool('topDown', topDown);
     await _p.setBool('announceOwn', announceOwn);
     await _p.setBool('alwaysListen', alwaysListen);

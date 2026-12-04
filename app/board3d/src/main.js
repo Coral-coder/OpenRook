@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { buildFigure, buildRemains, getStyle, setOpacity, setRot, setStyle, clipDuration, clipFor, hasClip, loadFigures, play, STRIKE_AT, PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING } from './figures.js';
 import { setupAtmosphere } from './atmosphere.js';
 import { stoneMaterial, stoneTime } from './stone.js';
-import { Particles, chime, clang, crash, glowSprite, setSound, step, unlockAudio, whoosh, zap } from './battle.js';
+import { Particles, chime, clang, crash, glowSprite, scrape, setSound, step, unlockAudio, whoosh, zap } from './battle.js';
 
 // ------------------------------------------------------------------ bridge
 function send(msg) {
@@ -191,7 +191,7 @@ function receive(json) {
   const msg = typeof json === 'string' ? JSON.parse(json) : json;
   if (msg.type !== 'state') return;
   setSound(msg.sound !== false);
-  if ((msg.style || 'stone') !== getStyle()) {
+  if ((msg.style === 'toon' || msg.style === 'stone' ? msg.style : 'pieces') !== getStyle()) {
     // a different look: rebuild every figure
     setStyle(msg.style);
     for (const p of pieces.values()) removePiece(p);
@@ -857,6 +857,12 @@ function kill(p, style, from, power = 1) {
     d.deathLen = act(p, 'death');
   } else if (style === 'fall') {
     d.deathLen = act(p, 'death');
+    // a carved piece topples like a felled statue and slams onto the board
+    if (p.fig.motion) p.fig.motion.onLand = () => {
+      crash(0.45);
+      dustRing(g.position.clone().addScaledVector(away, 0.5), 10, 0.45);
+      shake = Math.max(shake, 0.06);
+    };
   } else {
     act(p, 'hit');
   }
@@ -1116,8 +1122,15 @@ function stepMove(a, dt) {
         const step2 = Math.floor(a.t / 0.27);
         if (!leap && step2 !== a.lastStep) {
           a.lastStep = step2;
-          step(0.1, mover.fig.type === ROOK);
-          footDust(g.position);
+          if (mover.fig.rigid) {
+            // a statue glides: its base grinds over the board and kicks up stone dust
+            if (k > 0.05 && k < 0.95) scrape(0.05 + 0.04 * Math.sin(Math.PI * k));
+            footDust(g.position);
+            footDust(g.position);
+          } else {
+            step(0.1, mover.fig.type === ROOK);
+            footDust(g.position);
+          }
         }
         if (leap && k > 0.92 && once('land' + idx)) {
           step(0.3, true);

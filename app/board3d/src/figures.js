@@ -10,11 +10,13 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import MODELS from './models_data.gen.js';
 import { stoneMaterial } from './stone.js';
+import { buildCarved, StatueMotion } from './carved.js';
 
-// 'stone': living chess statues with heroic proportions (default). 'toon': the original KayKit look.
-let style = 'stone';
+// 'pieces': carved chessmen shaped like the printable set, brought to life (default).
+// 'stone': living chess statues with heroic proportions. 'toon': the original KayKit look.
+let style = 'pieces';
 export function setStyle(s) {
-  style = s === 'toon' ? 'toon' : 'stone';
+  style = s === 'toon' ? 'toon' : s === 'stone' ? 'stone' : 'pieces';
 }
 export function getStyle() {
   return style;
@@ -89,6 +91,7 @@ function crown(isWhite) {
 export function buildFigure(code) {
   const type = code & 7, isWhite = (code & 8) === 0;
   const spec = ROSTER[isWhite ? 'white' : 'black'][type];
+  if (style === 'pieces') return buildPiece(code, type, isWhite, spec);
   const group = new THREE.Group();
   // the figure stands right on its square: no base
   const inner = new THREE.Group(); // the figure itself (moved by effects)
@@ -191,6 +194,22 @@ export function buildFigure(code) {
   return fig;
 }
 
+// A carved chessman: no skeleton, so its motion is posed procedurally (see carved.js).
+function buildPiece(code, type, isWhite, spec) {
+  const group = new THREE.Group();
+  const inner = new THREE.Group();
+  group.add(inner);
+  const model = new THREE.Group();
+  inner.add(model);
+  const materials = buildCarved(model, type, isWhite);
+  const fig = { group, type, isWhite, code, spec, model, current: null, parts: { inner }, materials, stone: false, rigid: true };
+  const motion = new StatueMotion(fig, STRIKE_AT);
+  motion.baseScale = 1;
+  fig.motion = motion;
+  fig.mixer = { update: (dt) => motion.update(dt) };
+  return fig;
+}
+
 /** Fades a figure (0 invisible .. 1 solid), for pieces in the camera's way and for deaths. */
 export function setOpacity(fig, o) {
   if (fig.opacity === o) return;
@@ -215,6 +234,7 @@ export function clipFor(fig, action) {
   const s = fig.spec.style, white = fig.isWhite, t = fig.type;
   switch (action) {
     case 'idle':
+      if (fig.rigid) return 'Idle'; // a statue at rest stands still
       return s === '2h' ? '2H_Melee_Idle' : white ? 'Idle' : 'Idle_B';
     case 'walk':
       return white ? 'Walking_A' : 'Walking_D_Skeletons';
@@ -248,6 +268,7 @@ export function clipFor(fig, action) {
     case 'cheer':
       return white ? 'Cheer' : 'Taunt';
     case 'fidget':
+      if (fig.rigid) return Math.random() < 0.5 ? 'Use_Item' : 'Cheer'; // a rock on its base, or a little hop
       return white ? (s === 'caster' ? 'Spellcast_Raise' : 'Use_Item') : 'Taunt';
   }
   return 'Idle';
@@ -264,6 +285,14 @@ export const STRIKE_AT = {
 export function play(fig, name, { loop = false, fade = 0.18, speed = 1, duration = 0 } = {}) {
   const clip = loaded.clips[name];
   if (!clip) return 0;
+  if (fig.motion) {
+    // a carved piece takes the clip's timing and acts it out with its whole body
+    const d = duration > 0 ? duration : clip.duration / speed;
+    if (fig.current === name && loop) return d;
+    fig.motion.play(name, d, loop);
+    fig.current = name;
+    return d;
+  }
   const action = fig.mixer.clipAction(clip);
   if (fig.current === action && loop) return clip.duration;
   action.reset();

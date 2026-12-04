@@ -38,18 +38,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             ListTile(
               title: const Text('Armies'),
-              subtitle: Text(
-                s.style == 'toon'
-                    ? 'Toon: friendly cartoon heroes and skeletons (for kids)'
-                    : 'Wizard: living stone statues, light magic against dark',
-              ),
-              trailing: SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'wizard', label: Text('Wizard')),
-                  ButtonSegment(value: 'toon', label: Text('Toon')),
+              // three choices don't fit beside the title on a phone, so they sit under it
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(switch (s.style) {
+                    'toon' => 'Toon: friendly cartoon heroes and skeletons (for kids)',
+                    'wizard' => 'Wizard: living stone statues, light magic against dark',
+                    _ => 'Classic: carved chessmen that come alive and smash each other',
+                  }),
+                  const SizedBox(height: 8),
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'classic', label: Text('Classic')),
+                      ButtonSegment(value: 'wizard', label: Text('Wizard')),
+                      ButtonSegment(value: 'toon', label: Text('Toon')),
+                    ],
+                    selected: {s.style},
+                    onSelectionChanged: (v) => setState(() => s.style = v.first),
+                  ),
                 ],
-                selected: {s.style},
-                onSelectionChanged: (v) => setState(() => s.style = v.first),
               ),
             ),
             SwitchListTile(

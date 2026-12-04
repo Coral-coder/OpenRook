@@ -167,7 +167,7 @@ class _Board3DState extends State<Board3D> {
       'sound': Settings.shared.moveSounds,
       'cinema': widget.cinema ?? (Settings.shared.cinematic ? 'fights' : 'off'),
       'speed': widget.speed,
-      'style': Settings.shared.style == 'toon' ? 'toon' : 'stone',
+      'style': switch (Settings.shared.style) { 'toon' => 'toon', 'wizard' => 'stone', _ => 'pieces' },
       'view': Settings.shared.topDown ? 'top' : 'battle',
     });
     if (msg == _lastSent) return;

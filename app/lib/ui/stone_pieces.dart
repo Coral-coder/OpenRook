@@ -10,106 +10,113 @@ import '../chess/position.dart';
 /// Coordinates are in "piece units": x from -0.5 to 0.5 around the centre, y = 0 at the bottom
 /// of the base and growing upwards (up to about 1.2 for the king).
 
-// Half-profiles from the base up, as (radius, height), turned like a lathe.
-const _profiles = <int, List<(double, double)>>{
-  pawn: [(0.31, 0), (0.31, 0.06), (0.25, 0.1), (0.19, 0.15), (0.12, 0.22), (0.09, 0.42), (0.17, 0.46), (0.17, 0.5), (0.09, 0.53)],
-  rook: [(0.33, 0), (0.33, 0.07), (0.26, 0.11), (0.21, 0.16), (0.18, 0.58), (0.25, 0.63), (0.25, 0.82)],
-  bishop: [(0.32, 0), (0.32, 0.07), (0.24, 0.11), (0.17, 0.17), (0.1, 0.52), (0.19, 0.56), (0.19, 0.6), (0.1, 0.62)],
-  queen: [(0.34, 0), (0.34, 0.07), (0.26, 0.11), (0.18, 0.18), (0.1, 0.62), (0.2, 0.66), (0.2, 0.7), (0.12, 0.73), (0.24, 0.93)],
-  king: [(0.35, 0), (0.35, 0.07), (0.27, 0.11), (0.19, 0.18), (0.11, 0.66), (0.21, 0.7), (0.21, 0.74), (0.13, 0.77), (0.23, 0.95), (0.15, 1.0)],
-  knight: [(0.33, 0), (0.33, 0.07), (0.25, 0.11), (0.21, 0.16), (0.21, 0.2)],
+// The set is the printable set (3d-prints/src/pieces.scad) seen from the side: each piece is
+// its turned half-profile in millimetres, mirrored into a silhouette, with the parts that
+// aren't turned (balls, the mitre, crown, cross and horse's head) added or cut on top. The
+// printed pieces are slender; on a flat board they read better a little broader, so x is
+// widened by [_widen].
+typedef _Pt = (double, double, bool);
+const _c = true;
+const _mmY = 1 / 42.5; // the king's 51 mm stands 1.2 units tall
+const _widen = 1.3;
+const _mmX = _mmY * _widen;
+
+// The shared base (radius 10 mm, a chamfered plinth 5 mm high) and a turned part above it.
+const _base = [(10.0, 0.0), (10.0, 1.4), (9.2, 2.4), (8.8, 5.0)];
+List<_Pt> _turned(List<(double, double)> turned) => [
+      for (final (r, y) in _base) (r * _mmX, y * _mmY, _c),
+      for (final (r, y) in turned) (r * _mmX, (y + 5) * _mmY, _c),
+    ];
+
+final _profiles = <int, List<_Pt>>{
+  pawn: _turned([(7.5, 0), (6, 2), (4, 4), (3.2, 12), (5, 13), (5, 14), (3.5, 15)]),
+  rook: _turned([(8, 0), (6.5, 2), (5.5, 6), (5.2, 18), (7, 20), (7, 27)]),
+  bishop: _turned([(8, 0), (6.5, 2), (4.5, 5), (3.5, 18), (5.5, 19.5), (5.5, 20.5), (3.8, 21.5)]),
+  queen: _turned([(8.5, 0), (7, 2), (5, 5), (3.8, 22), (6, 24), (6, 25), (4.2, 26), (6.2, 33), (6.6, 36)]),
+  king: _turned([(8.5, 0), (7, 2), (5, 5), (4, 24), (6.2, 26), (6.2, 27), (4.4, 28), (6.4, 35), (5, 37)]),
+  knight: _turned([(8, 0), (6.5, 2), (5.5, 5), (5.5, 6)]),
 };
 
-Path _lathe(List<(double, double)> pts, {bool closeTop = true}) {
-  final p = Path()..moveTo(-pts.first.$1, -pts.first.$2);
-  for (final (r, y) in pts.skip(1)) {
-    p.lineTo(-r, -y);
+// The knight's head, facing left, as printed (a 9 mm slab standing on the pedestal at 10 mm).
+const _horse = [
+  (-6.0, 0.0), (6.0, 0.0), (5.5, 6.0), (4.0, 14.0), (3.0, 20.0), (1.0, 26.0), (-2.0, 28.0), (-4.0, 27.0),
+  (-9.0, 21.0), (-10.0, 18.0), (-8.0, 16.5), (-4.0, 18.5), (-2.0, 16.0), (-5.0, 9.0), (-6.0, 4.0),
+];
+
+/// A smooth closed outline through [pts] (y up; the path is drawn with y down).
+Path _smooth(List<_Pt> pts) {
+  final n = pts.length;
+  (double, double) tan(int i) {
+    final (_, _, corner) = pts[i];
+    if (corner) return (0, 0);
+    final a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n];
+    return ((b.$1 - a.$1) / 2, (b.$2 - a.$2) / 2);
   }
-  if (closeTop) p.lineTo(0, -pts.last.$2);
-  for (final (r, y) in pts.reversed) {
-    p.lineTo(r, -y);
+
+  final p = Path()..moveTo(pts[0].$1, -pts[0].$2);
+  for (var i = 0; i < n; i++) {
+    final p0 = pts[i], p1 = pts[(i + 1) % n];
+    final t0 = tan(i), t1 = tan((i + 1) % n);
+    p.cubicTo(p0.$1 + t0.$1 / 3, -(p0.$2 + t0.$2 / 3), p1.$1 - t1.$1 / 3, -(p1.$2 - t1.$2 / 3), p1.$1, -p1.$2);
   }
   return p..close();
 }
 
+/// The profile mirrored into a whole outline, with the top centre joining the two halves.
+Path _lathe(List<_Pt> prof, {bool flatTop = false}) => _smooth([
+      for (final (r, y, c) in prof) (-r, y, c),
+      (0, prof.last.$2, flatTop),
+      for (final (r, y, c) in prof.reversed) (r, y, c),
+    ]);
+
+// Shapes given in millimetres.
+Path _ellipseMm(double x, double y, double rx, double ry) => _oval(x * _mmX, y * _mmY, rx * _mmX, ry * _mmY);
+Path _polyMm(List<(double, double)> pts) => _poly([for (final (x, y) in pts) (x * _mmX, y * _mmY)]);
+Path _oval(double x, double y, double rx, double ry) => Path()..addOval(Rect.fromCenter(center: Offset(x, -y), width: rx * 2, height: ry * 2));
+Path _poly(List<(double, double)> pts) => Path()..addPolygon([for (final (x, y) in pts) Offset(x, -y)], true);
+
 final Map<int, Path> _paths = {};
 
 Path stonePath(int type) => _paths.putIfAbsent(type, () {
-      final base = _lathe(_profiles[type]!);
+      Path add(Path a, Path b) => Path.combine(PathOperation.union, a, b);
+      Path cut(Path a, Path b) => Path.combine(PathOperation.difference, a, b);
+      final base = _lathe(_profiles[type]!, flatTop: true);
       switch (type) {
         case pawn:
-          return Path.combine(PathOperation.union, base, Path()..addOval(Rect.fromCircle(center: const Offset(0, -0.64), radius: 0.135)));
+          return add(base, _ellipseMm(0, 25, 5, 5));
         case rook:
-          // Battlements: cut three notches into the top.
+          // the battlements: two slots across the top of the tower
           var p = base;
-          for (final x in [-0.125, 0.125]) {
-            p = Path.combine(PathOperation.difference, p, Path()..addRect(Rect.fromLTRB(x - 0.045, -0.83, x + 0.045, -0.74)));
+          for (final x in const [-3.6, 3.6]) {
+            p = cut(p, _polyMm([(x - 1.3, 29), (x + 1.3, 29), (x + 1.3, 33), (x - 1.3, 33)]));
           }
           return p;
         case bishop:
-          var p = Path.combine(PathOperation.union, base, Path()..addOval(Rect.fromCenter(center: const Offset(0, -0.77), width: 0.27, height: 0.38)));
-          p = Path.combine(PathOperation.union, p, Path()..addOval(Rect.fromCircle(center: const Offset(0, -0.99), radius: 0.045)));
-          // The mitre's slit.
-          final slit = Path()
-            ..moveTo(0.02, -0.86)
-            ..lineTo(0.15, -0.74)
-            ..lineTo(0.15, -0.69)
-            ..lineTo(0.0, -0.82)
-            ..close();
-          return Path.combine(PathOperation.difference, p, slit);
+          // the mitre with its finial, and the slit cut on a 35° slant
+          final mitre = add(_ellipseMm(0, 32, 5.2, 5.2 * 1.45), _ellipseMm(0, 40.5, 1.8, 1.8));
+          const s = 0.5736, c = 0.8192; // sin, cos 35°
+          const x0 = -0.3, y0 = 33.8, len = 11.0, w = 1.6;
+          final slit = _polyMm([(x0, y0), (x0 + len * s, y0 + len * c), (x0 + len * s + w * c, y0 + len * c - w * s), (x0 + w * c, y0 - w * s)]);
+          return cut(add(base, mitre), slit);
         case queen:
+          // the coronet's scallops, and the ball on top
           var p = base;
-          // Crown points with a ball on each.
-          final crown = Path()..moveTo(-0.24, -0.93);
-          for (var i = 0; i < 5; i++) {
-            final x0 = -0.24 + i * 0.12;
-            crown
-              ..lineTo(x0 + 0.06, -0.86)
-              ..lineTo(x0 + 0.12, -0.93);
+          for (final x in const [-6.6, -3.3, 0.0, 3.3, 6.6]) {
+            p = cut(p, _ellipseMm(x, 39.5 + 1.6, 1.6, 1.6));
           }
-          crown
-            ..lineTo(0.24, -0.9)
-            ..lineTo(-0.24, -0.9)
-            ..close();
-          p = Path.combine(PathOperation.difference, p, crown);
-          for (var i = 0; i <= 4; i++) {
-            p = Path.combine(PathOperation.union, p, Path()..addOval(Rect.fromCircle(center: Offset(-0.24 + i * 0.12, -0.95), radius: 0.035)));
-          }
-          return Path.combine(PathOperation.union, p, Path()..addOval(Rect.fromCircle(center: const Offset(0, -1.02), radius: 0.06)));
+          return add(p, _ellipseMm(0, 42, 2.4, 2.4));
         case king:
-          final cross = Path()
-            ..addRect(const Rect.fromLTRB(-0.035, -1.22, 0.035, -0.98))
-            ..addRect(const Rect.fromLTRB(-0.1, -1.15, 0.1, -1.08));
-          return Path.combine(PathOperation.union, base, cross);
+          // the cross
+          return add(add(base, _polyMm(const [(-1.4, 41.5), (1.4, 41.5), (1.4, 51), (-1.4, 51)])),
+              _polyMm(const [(-4, 46), (4, 46), (4, 48.6), (-4, 48.6)]));
         case knight:
-          final head = Path()
-            ..moveTo(-0.2, -0.18)
-            ..lineTo(0.22, -0.18)
-            ..cubicTo(0.24, -0.4, 0.2, -0.62, 0.12, -0.8) // back of the neck
-            ..lineTo(0.1, -0.86)
-            ..lineTo(0.02, -0.93) // ear
-            ..lineTo(-0.02, -0.84)
-            ..cubicTo(-0.12, -0.82, -0.22, -0.74, -0.3, -0.62) // brow to muzzle
-            ..lineTo(-0.34, -0.52)
-            ..cubicTo(-0.33, -0.46, -0.27, -0.44, -0.22, -0.48) // nose and jaw
-            ..lineTo(-0.1, -0.54)
-            ..cubicTo(-0.16, -0.42, -0.22, -0.32, -0.2, -0.18)
+          var p = add(base, _smooth([for (final (x, y) in _horse) (x * _mmX, (y + 10) * _mmY, _c)]));
+          // the mane along the back of the neck, leaning forward
+          final mane = Path()
+            ..addOval(Rect.fromCenter(center: Offset.zero, width: 2.6 * _mmX, height: 13 * _mmY))
             ..close();
-          var p = Path.combine(PathOperation.union, base, head);
-          // Eye and mane notches.
-          p = Path.combine(PathOperation.difference, p, Path()..addOval(Rect.fromCircle(center: const Offset(-0.08, -0.72), radius: 0.028)));
-          for (var i = 0; i < 3; i++) {
-            final y = -0.72 + i * 0.13;
-            p = Path.combine(
-                PathOperation.difference,
-                p,
-                Path()
-                  ..moveTo(0.21 - i * 0.005, y)
-                  ..lineTo(0.13, y + 0.03)
-                  ..lineTo(0.2 - i * 0.005, y + 0.06)
-                  ..close());
-          }
-          return p;
+          p = add(p, mane.transform((Matrix4.translationValues(4.5 * _mmX, -22 * _mmY, 0)..multiply(Matrix4.rotationZ(-25 * pi / 180))).storage));
+          return cut(p, _ellipseMm(-3.4, 31.2, 0.9, 0.75)); // the eye
       }
       return base;
     });
@@ -143,14 +150,16 @@ final _blackEdge = Paint()
   ..color = const Color(0xFF9C8C7A);
 
 /// Paints [piece] standing on [base] (the centre of the bottom of its base), [height] pixels
-/// per piece unit, tilted by [lean] radians.
-void paintStonePiece(Canvas canvas, int piece, Offset base, double height, {double lean = 0, Color? glow}) {
+/// per piece unit, tilted by [lean] radians and stretched taller (> 0) or squashed (< 0) by [stretch].
+void paintStonePiece(Canvas canvas, int piece, Offset base, double height, {double lean = 0, double stretch = 0, Color? glow}) {
   final path = stonePath(typeOf(piece));
   final isWhite = colorOf(piece) == white;
   canvas.save();
   canvas.translate(base.dx, base.dy);
   canvas.rotate(lean);
   canvas.scale(height);
+  // squash and stretch, keeping the piece's volume roughly the same
+  if (stretch != 0) canvas.scale(1 - stretch * 0.5, 1 + stretch);
   if (glow != null) {
     canvas.drawOval(const Rect.fromLTRB(-0.55, -1.0, 0.55, 0.1), Paint()..color = glow..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.12));
   }

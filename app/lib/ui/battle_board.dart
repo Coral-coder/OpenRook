@@ -46,7 +46,11 @@ class BattleBoard extends StatefulWidget {
 class _Anim {
   _Anim(this.before, this.after, this.move) {
     final t = typeOf(before.board[move.from]);
-    duration = move.isCapture ? 1.45 : (move.isCastle ? 1.1 : (t == knight ? 0.8 : 0.7));
+    // A quiet move takes longer the further it goes, so a pawn's step isn't sluggish and a
+    // rook crossing the board isn't a blur.
+    final df = fileOf(move.to) - fileOf(move.from), dr = rankOf(move.to) - rankOf(move.from);
+    final dist = sqrt(df * df + dr * dr);
+    duration = move.isCapture ? 1.45 : (move.isCastle ? 1.1 : (t == knight ? 0.78 : (0.4 + 0.075 * dist).clamp(0.5, 0.9)));
   }
   final Position before, after;
   final Move move;
@@ -77,6 +81,9 @@ class _BattleBoardState extends State<BattleBoard> with SingleTickerProviderStat
   (double, double)? _flashCell;
   Color _flashColor = Colors.white;
   int? _selected;
+  // The selected piece lifts off its square, and settles back when it's let go.
+  double _selectedAt = -10, _droppedAt = -10;
+  int? _dropped;
   int _matedShattered = -1;
   double _matedAt = -1;
   final _rand = Random();
@@ -117,14 +124,34 @@ class _BattleBoardState extends State<BattleBoard> with SingleTickerProviderStat
     _target = widget.position.copy();
     _targetPly = widget.ply;
     _selected = null;
+    _dropped = null;
     _ensureTicking();
   }
 
   bool get _busy => _queue.isNotEmpty;
   bool get _inCheck => !_busy && _shown.inCheck;
+  bool get _lifting => _now - _selectedAt < 0.35 || _now - _droppedAt < 0.3;
+
+  /// How high a piece on [sq] is lifted by being selected (0 .. 1).
+  double _lift(int sq) {
+    if (sq == _selected) return _easeOutBack(((_now - _selectedAt) / 0.28).clamp(0.0, 1.0));
+    if (sq == _dropped) return 1 - _easeOut(((_now - _droppedAt) / 0.2).clamp(0.0, 1.0));
+    return 0;
+  }
+
+  void _select(int? sq) {
+    if (sq == _selected) return;
+    if (_selected != null) {
+      _dropped = _selected;
+      _droppedAt = _now;
+    }
+    _selected = sq;
+    if (sq != null) _selectedAt = _now;
+    _ensureTicking();
+  }
 
   void _ensureTicking() {
-    final need = _busy || _shards.isNotEmpty || _inCheck || _now - _shakeAt < 0.6 || _now - _flashAt < 0.6 ||
+    final need = _busy || _shards.isNotEmpty || _inCheck || _now - _shakeAt < 0.6 || _now - _flashAt < 0.6 || _lifting ||
         (widget.matedKing >= 0 && _matedShattered != widget.matedKing);
     if (need && !_ticker.isActive) {
       _ticker.start();
@@ -168,7 +195,7 @@ class _BattleBoardState extends State<BattleBoard> with SingleTickerProviderStat
     }
     _shards.removeWhere((s) => _now - s.born > (s.kind == 1 ? 1.2 : 2.4));
     _frame.value++;
-    final keep = _busy || _shards.isNotEmpty || _inCheck || _now - _shakeAt < 0.6 || _now - _flashAt < 0.6 ||
+    final keep = _busy || _shards.isNotEmpty || _inCheck || _now - _shakeAt < 0.6 || _now - _flashAt < 0.6 || _lifting ||
         (widget.matedKing >= 0 && _matedShattered != widget.matedKing);
     if (!keep) {
       _clockOffset = _now;
@@ -244,8 +271,7 @@ class _BattleBoardState extends State<BattleBoard> with SingleTickerProviderStat
       }
     }
     final piece = p.board[sq];
-    setState(() => _selected = (piece != empty && colorOf(piece) == p.turn && _selected != sq) ? sq : null);
-    _frame.value++;
+    setState(() => _select((piece != empty && colorOf(piece) == p.turn && _selected != sq) ? sq : null));
   }
 
   Future<void> _pick(List<Move> moves) async {
@@ -255,7 +281,10 @@ class _BattleBoardState extends State<BattleBoard> with SingleTickerProviderStat
       if (t == null) return;
       move = moves.firstWhere((m) => m.promotion == t);
     }
-    setState(() => _selected = null);
+    setState(() {
+      _selected = null;
+      _dropped = null;
+    });
     widget.onMove!(move);
   }
 
@@ -276,6 +305,17 @@ class _BattleBoardState extends State<BattleBoard> with SingleTickerProviderStat
     });
   }
 }
+
+// ---------------------------------------------------------------------------- easing
+
+double _easeOut(double x) => 1 - pow(1 - x, 3).toDouble();
+double _easeOutBack(double x) {
+  const c = 1.6;
+  return 1 + (c + 1) * pow(x - 1, 3) + c * pow(x - 1, 2);
+}
+
+// Smootherstep: starts and stops with no jolt in speed or acceleration.
+double _smoother(double x) => x * x * x * (x * (6 * x - 15) + 10);
 
 // ---------------------------------------------------------------------------- projection
 
@@ -328,9 +368,9 @@ class _Proj {
 
 
 class _Sprite {
-  _Sprite(this.piece, this.u, this.v, {this.z = 0, this.scale = 1, this.lean = 0, this.glow});
+  _Sprite(this.piece, this.u, this.v, {this.z = 0, this.scale = 1, this.lean = 0, this.stretch = 0, this.glow});
   final int piece;
-  final double u, v, z, scale, lean;
+  final double u, v, z, scale, lean, stretch; // stretch > 0 is taller and thinner, < 0 squashed
   final Color? glow;
 }
 
@@ -461,9 +501,9 @@ class _BattlePainter extends CustomPainter {
           lean = -0.18 * k * _dirSign(anim);
         }
       }
-      final selected = sq == st._selected && anim == null;
+      final lift = anim == null ? st._lift(sq) : 0.0;
       out.add(_Sprite(pc, u + 0.5 + du, v + 0.5,
-          z: selected ? 0.18 : 0, lean: lean, glow: sq == checkKing ? Color.fromRGBO(255, 40, 30, 0.35 + 0.25 * sin(now * 6)) : null));
+          z: 0.2 * lift, scale: 1 + 0.06 * lift, lean: lean, glow: sq == checkKing ? Color.fromRGBO(255, 40, 30, 0.35 + 0.25 * sin(now * 6)) : null));
     }
     if (anim != null) out.addAll(_moving(anim, p, now));
     return out;
@@ -483,22 +523,29 @@ class _BattlePainter extends CustomPainter {
     final fu = fu0 + 0.5, fv = fv0 + 0.5, tu = tu0 + 0.5, tv = tv0 + 0.5;
     final isKnight = typeOf(piece) == knight;
     double ease(double x) => x < 0.5 ? 4 * x * x * x : 1 - pow(-2 * x + 2, 3) / 2;
+    // A landing: squash down, then spring back up (over the last stretch of the move).
+    double land(double p, double from) => p < from ? 0 : -0.1 * sin(pi * ((p - from) / (1 - from))) * (1 - (p - from) / (1 - from));
     final out = <_Sprite>[];
     if (m.isCastle) {
-      final kp = ease((p / 0.6).clamp(0.0, 1.0));
-      out.add(_Sprite(piece, fu + (tu - fu) * kp, fv, z: 0.06 * sin(pi * kp)));
+      final kp = _smoother((p / 0.6).clamp(0.0, 1.0));
+      out.add(_Sprite(piece, fu + (tu - fu) * kp, fv, z: 0.2 * sin(pi * kp), stretch: land(p, 0.6)));
       final kingSide = m.flags & Move.castleKing != 0;
       final rf = kingSide ? m.from + 3 : m.from - 4, rt = kingSide ? m.from + 1 : m.from - 1;
       final (ru0, rv0) = st._cell(rf);
       final (rtu0, _) = st._cell(rt);
-      final rp = ease(((p - 0.35) / 0.65).clamp(0.0, 1.0));
-      out.add(_Sprite(a.before.board[rf], ru0 + 0.5 + (rtu0 - ru0) * rp, rv0 + 0.5, z: 0.9 * sin(pi * rp)));
+      final rq = ((p - 0.35) / 0.55).clamp(0.0, 1.0);
+      final rp = _smoother(rq);
+      out.add(_Sprite(a.before.board[rf], ru0 + 0.5 + (rtu0 - ru0) * rp, rv0 + 0.5,
+          z: 0.9 * sin(pi * rq), stretch: rq < 1 ? 0.05 * sin(pi * rq) : land(p, 0.9)));
       return out;
     }
     if (!m.isCapture) {
-      final e = ease(p);
-      final z = isKnight ? 1.1 * sin(pi * p) : 0.07 * (sin(pi * p * 4)).abs() * (1 - p);
-      out.add(_Sprite(piece, fu + (tu - fu) * e, fv + (tv - fv) * e, z: z, scale: 1 + (isKnight ? 0.08 * sin(pi * p) : 0)));
+      // Picked up, carried in a smooth arc (a knight hops high), set down with a little squash.
+      final q = (p / 0.84).clamp(0.0, 1.0);
+      final e = _smoother(q);
+      final z = isKnight ? 1.0 * sin(pi * q) : 0.24 * pow(sin(pi * q), 0.7);
+      final air = q < 1 ? (isKnight ? 0.07 : 0.03) * sin(pi * q) : land(p, 0.84);
+      out.add(_Sprite(piece, fu + (tu - fu) * e, fv + (tv - fv) * e, z: z, scale: 1 + (isKnight ? 0.08 : 0.05) * sin(pi * q), stretch: air));
       return out;
     }
     // A fight: advance, rear back, strike, then step into the square.
@@ -510,26 +557,33 @@ class _BattlePainter extends CustomPainter {
     dv /= len;
     final approachU = cu - du * 0.62, approachV = cv - dv * 0.62;
     double u, v, z = 0, scale = 1, lean = 0;
+    double stretch = 0;
     if (p < 0.5) {
-      final e = ease(p / 0.5);
+      final q = p / 0.5;
+      final e = _smoother(q);
       u = fu + (approachU - fu) * e;
       v = fv + (approachV - fv) * e;
-      z = isKnight ? 1.0 * sin(pi * e) : 0.06 * (sin(pi * e * 4)).abs();
+      z = isKnight ? 1.0 * sin(pi * q) : 0.18 * pow(sin(pi * q), 0.7);
     } else if (p < 0.66) {
       final k = (p - 0.5) / 0.16;
       u = approachU - du * 0.16 * k;
       v = approachV - dv * 0.16 * k;
-      z = 0.28 * k;
-      lean = -0.22 * k * (du.sign == 0 ? 1 : du.sign);
-      scale = 1 + 0.08 * k;
+      final w = _easeOut(k);
+      z = 0.28 * w;
+      lean = -0.22 * w * (du.sign == 0 ? 1 : du.sign);
+      scale = 1 + 0.08 * w;
+      stretch = -0.06 * w; // gathering itself to strike
     } else if (p < 0.74) {
       final k = (p - 0.66) / 0.08;
       final sU = approachU - du * 0.16, sV = approachV - dv * 0.16;
       u = sU + (cu - du * 0.12 - sU) * k;
       v = sV + (cv - dv * 0.12 - sV) * k;
-      z = 0.28 * (1 - k);
-      lean = 0.3 * k * (du.sign == 0 ? 1 : du.sign);
-      scale = 1.14;
+      final w = k * k;
+      z = 0.28 * (1 - w);
+      lean = -0.22 + 0.52 * w;
+      lean *= du.sign == 0 ? 1 : du.sign;
+      scale = 1.08 + 0.06 * w;
+      stretch = 0.08 * sin(pi * k);
     } else {
       final k = ease((p - 0.74) / 0.26);
       final sU = cu - du * 0.12, sV = cv - dv * 0.12;
@@ -537,8 +591,9 @@ class _BattlePainter extends CustomPainter {
       v = sV + (tv - sV) * k;
       lean = 0.3 * (1 - k) * (du.sign == 0 ? 1 : du.sign);
       scale = 1.14 - 0.14 * k;
+      stretch = land(p, 0.86);
     }
-    out.add(_Sprite(piece, u, v, z: z, scale: scale, lean: lean));
+    out.add(_Sprite(piece, u, v, z: z, scale: scale, lean: lean, stretch: stretch));
     return out;
   }
 
@@ -559,7 +614,7 @@ class _BattlePainter extends CustomPainter {
     final h = proj.sq * sc * (proj.threeD ? 1.08 : 0.72) * s.scale;
     var base = proj.p(s.u, s.v, s.z);
     if (!proj.threeD) base = base.translate(0, h * 0.5); // centre the piece on its square
-    paintStonePiece(canvas, s.piece, base + Offset(0, proj.threeD ? proj.sq * sc * 0.12 : 0), h, lean: s.lean, glow: s.glow);
+    paintStonePiece(canvas, s.piece, base + Offset(0, proj.threeD ? proj.sq * sc * 0.12 : 0), h, lean: s.lean, stretch: s.stretch, glow: s.glow);
   }
 
   void _effects(Canvas canvas, double now) {
